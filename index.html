@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Video Style Transfer — 3D Realista a 3D Painterly</title>
+<meta name="description" content="Investigación: el mejor pipeline AI para style transfer de video preservando motion VFX-grade en clips de 30–60s a 1080p.">
+<style>
+  :root {
+    --bg: #0d1117;
+    --card: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --yellow: #d29922;
+    --orange: #db6d28;
+    --purple: #bc8cff;
+    --pink: #f778ba;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; line-height:1.6; }
+  .container { max-width:1200px; margin:0 auto; padding:20px; }
+
+  header { text-align:center; padding:40px 20px 30px; border-bottom:1px solid var(--border); margin-bottom:30px; }
+  header h1 { font-size:2rem; margin-bottom:8px; }
+  header .subtitle { color:var(--muted); font-size:0.95rem; }
+  header .date { color:var(--accent); font-size:0.85rem; margin-top:4px; }
+
+  /* Nav tabs */
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:24px; border-bottom:1px solid var(--border); padding-bottom:12px; }
+  .tab { padding:8px 16px; border-radius:6px; cursor:pointer; font-size:0.9rem; background:transparent; color:var(--muted); border:1px solid transparent; transition:all .2s; }
+  .tab:hover { color:var(--text); background:var(--card); }
+  .tab.active { color:var(--accent); border-color:var(--accent); background:rgba(88,166,255,0.1); }
+
+  .section { display:none; }
+  .section.active { display:block; }
+
+  /* Cards */
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:20px; margin-bottom:16px; }
+  .card h3 { font-size:1.1rem; margin-bottom:12px; display:flex; align-items:center; gap:8px; }
+  .card p { font-size:0.95rem; }
+  .card p + p { margin-top:10px; }
+
+  /* Priority badges */
+  .badge { display:inline-block; padding:2px 10px; border-radius:12px; font-size:0.75rem; font-weight:600; }
+  .badge.p1 { background:rgba(63,185,80,0.2); color:var(--green); }
+  .badge.p2 { background:rgba(210,153,34,0.2); color:var(--yellow); }
+  .badge.p3 { background:rgba(219,109,40,0.2); color:var(--orange); }
+  .badge.kill { background:rgba(247,120,186,0.18); color:var(--pink); }
+  .badge.local { background:rgba(88,166,255,0.18); color:var(--accent); }
+  .badge.cloud { background:rgba(188,140,255,0.18); color:var(--purple); }
+
+  /* Tables */
+  .table-wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; margin-top:8px; font-size:0.9rem; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; font-size:0.78rem; text-transform:uppercase; letter-spacing:0.5px; }
+  td { color:var(--text); vertical-align:top; }
+  td .check { color:var(--green); font-weight:700; }
+  td .cross { color:var(--pink); font-weight:700; }
+  td .partial { color:var(--yellow); font-weight:700; }
+
+  /* Stat boxes */
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin-bottom:24px; }
+  .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; text-align:center; }
+  .stat .num { font-size:1.8rem; font-weight:700; }
+  .stat .label { font-size:0.78rem; color:var(--muted); margin-top:4px; }
+  .stat.orange .num { color:var(--orange); }
+  .stat.yellow .num { color:var(--yellow); }
+  .stat.purple .num { color:var(--purple); }
+  .stat.blue .num { color:var(--accent); }
+  .stat.green .num { color:var(--green); }
+  .stat.pink .num { color:var(--pink); }
+
+  /* Spec list */
+  .spec-grid { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--border); border-radius:8px; overflow:hidden; }
+  .spec-item { display:flex; justify-content:space-between; padding:10px 14px; background:var(--card); }
+  .spec-item .key { color:var(--muted); font-size:0.85rem; }
+  .spec-item .val { font-size:0.85rem; font-weight:600; text-align:right; }
+
+  /* Checklist */
+  .checklist { list-style:none; }
+  .checklist li { padding:6px 0; display:flex; align-items:flex-start; gap:8px; font-size:0.9rem; }
+  .checklist li::before { content:'✓'; color:var(--green); font-weight:700; flex-shrink:0; }
+
+  /* Avoid list */
+  .avoid-list { list-style:none; }
+  .avoid-list li { padding:6px 0; font-size:0.9rem; color:var(--pink); }
+  .avoid-list li::before { content:'✕ '; font-weight:700; }
+
+  .note { font-size:0.85rem; color:var(--muted); font-style:italic; margin-top:6px; }
+
+  /* Phase pipeline */
+  .pipeline { display:grid; grid-template-columns:1fr auto 1fr auto 1fr; gap:12px; align-items:stretch; margin:16px 0; }
+  .pipe-step { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; text-align:center; }
+  .pipe-step .num { display:inline-block; width:28px; height:28px; line-height:28px; border-radius:50%; background:var(--accent); color:var(--bg); font-weight:700; font-size:0.85rem; margin-bottom:8px; }
+  .pipe-step .ttl { font-weight:600; font-size:0.95rem; margin-bottom:4px; }
+  .pipe-step .sub { color:var(--muted); font-size:0.8rem; }
+  .pipe-arrow { display:flex; align-items:center; color:var(--accent); font-size:1.5rem; font-weight:700; }
+  @media (max-width:800px) {
+    .pipeline { grid-template-columns:1fr; }
+    .pipe-arrow { transform:rotate(90deg); justify-content:center; padding:4px 0; }
+  }
+
+  /* Code blocks */
+  pre { background:#010409; border:1px solid var(--border); border-radius:8px; padding:14px 16px; overflow-x:auto; font-family: 'SF Mono', Consolas, Monaco, monospace; font-size:0.82rem; line-height:1.5; color:#c9d1d9; margin:10px 0; }
+  pre .c-key { color:var(--accent); }
+  pre .c-str { color:var(--green); }
+  pre .c-com { color:var(--muted); font-style:italic; }
+  code { font-family: 'SF Mono', Consolas, Monaco, monospace; font-size:0.85rem; background:rgba(110,118,129,0.16); padding:1px 6px; border-radius:4px; color:var(--text); }
+
+  /* Source links */
+  .src-list { list-style:none; }
+  .src-list li { padding:8px 0; font-size:0.9rem; border-bottom:1px solid var(--border); }
+  .src-list li:last-child { border-bottom:none; }
+  .src-list a { color:var(--accent); text-decoration:none; }
+  .src-list a:hover { text-decoration:underline; }
+  .src-list .src-tag { display:inline-block; min-width:90px; color:var(--muted); font-size:0.78rem; text-transform:uppercase; letter-spacing:0.5px; }
+
+  h2 { font-size:1.4rem; margin-bottom:14px; }
+  .lead { font-size:1.05rem; color:var(--text); margin-bottom:14px; }
+
+  @media (max-width:700px) {
+    .stats { grid-template-columns:repeat(2,1fr); }
+    .spec-grid { grid-template-columns:1fr; }
+    header h1 { font-size:1.4rem; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <h1>AI Video Style Transfer</h1>
+  <div class="subtitle">3D Realista &rarr; 3D Painterly &middot; Investigación de pipeline</div>
+  <div class="date">Mayo 2026</div>
+</header>
+
+<!-- Tabs -->
+<div class="tabs">
+  <div class="tab active" data-tab="overview">Overview</div>
+  <div class="tab" data-tab="comparativa">Comparativa</div>
+  <div class="tab" data-tab="workflow">Workflow</div>
+  <div class="tab" data-tab="stack">Stack técnico</div>
+  <div class="tab" data-tab="verif">Verificación</div>
+  <div class="tab" data-tab="fuentes">Fuentes</div>
+</div>
+
+<!-- ===================== OVERVIEW ===================== -->
+<div class="section active" id="overview">
+
+  <div class="stats">
+    <div class="stat blue"><div class="num">1:1</div><div class="label">Motion preservation</div></div>
+    <div class="stat green"><div class="num">30–60s</div><div class="label">Clip target</div></div>
+    <div class="stat purple"><div class="num">1080p</div><div class="label">Resolución nativa</div></div>
+    <div class="stat orange"><div class="num">3</div><div class="label">Fases del pipeline</div></div>
+    <div class="stat yellow"><div class="num">6</div><div class="label">Tools evaluadas</div></div>
+  </div>
+
+  <div class="card">
+    <h3>Objetivo</h3>
+    <p>Convertir material 3D realista (renders/footage) a una estética <strong>3D con texturas painterly</strong> &mdash; pinceladas pictóricas, shaders hand-painted, highlights tipo óleo &mdash; sin alterar el movimiento de cámara, las poses ni el timing del original.</p>
+    <p class="note">Caso típico: shots VFX-grade donde el lookdev pintoresco es la única transformación deseada. La fidelidad de motion descarta los modelos generativos puros.</p>
+  </div>
+
+  <div class="card">
+    <h3>Restricciones del trabajo</h3>
+    <div class="spec-grid">
+      <div class="spec-item"><span class="key">Fidelidad de motion</span><span class="val">Pixel-exact (VFX-grade)</span></div>
+      <div class="spec-item"><span class="key">Longitud por clip</span><span class="val">30–60 segundos</span></div>
+      <div class="spec-item"><span class="key">Resolución final</span><span class="val">1080p nativo</span></div>
+      <div class="spec-item"><span class="key">Estética destino</span><span class="val">3D painterly / brush</span></div>
+      <div class="spec-item"><span class="key">Cloud vs local</span><span class="val">Lo mejor según fase</span></div>
+      <div class="spec-item"><span class="key">Output deliverable</span><span class="val">MP4 H.264/H.265</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Pipeline ganador <span class="badge p1">Recomendado</span></h3>
+    <p class="lead">Krea (keyframes de estilo) &rarr; ComfyUI VACE Wan 2.2 (motor video) &rarr; DaVinci/Premiere (stitch).</p>
+
+    <div class="pipeline">
+      <div class="pipe-step">
+        <div class="num">1</div>
+        <div class="ttl">Keyframes painterly</div>
+        <div class="sub">Krea + Flux Kontext / Nano Banana &middot; 2–3 frames de referencia</div>
+      </div>
+      <div class="pipe-arrow">&rarr;</div>
+      <div class="pipe-step">
+        <div class="num">2</div>
+        <div class="ttl">Restyle del video</div>
+        <div class="sub">ComfyUI VACE Wan 2.2 + Depth/Canny ControlNet &middot; segmentos 10–15s con anchor</div>
+      </div>
+      <div class="pipe-arrow">&rarr;</div>
+      <div class="pipe-step">
+        <div class="num">3</div>
+        <div class="ttl">Stitch &amp; polish</div>
+        <div class="sub">DaVinci/Premiere &middot; cross-dissolves cortos en anchors + color grade unificado</div>
+      </div>
+    </div>
+
+    <h3 style="margin-top:18px;">Por qué este pipeline</h3>
+    <ul class="checklist">
+      <li><strong>VACE Wan 2.2</strong> es el modelo open-source SOTA para video-to-video con guía estructural (Depth + Canny + OpenPose). Bloquea geometría/motion al 100% y solo restyliza superficie &mdash; exactamente "3D realista &rarr; 3D painterly".</li>
+      <li><strong>Sin techo duro de duración</strong>: ~20s por pasada, extensible vía anchor frames hasta lo que necesites.</li>
+      <li><strong>1080p nativo</strong> está dentro del rango cómodo de WAN 2.2 (sweet spot 720&times;1280 / 1024&times;1024, escala a 1080p sin upscaler).</li>
+      <li><strong>Krea</strong> ya está integrado al stack (MCP) y es ideal para iterar rápido el lookdev painterly del primer keyframe.</li>
+      <li>Los modelos cloud "puros" (Aleph, Kling, Sora) o son demasiado cortos o no preservan motion 1:1 &mdash; se descartan como primary.</li>
+    </ul>
+  </div>
+
+</div>
+
+<!-- ===================== COMPARATIVA ===================== -->
+<div class="section" id="comparativa">
+
+  <h2>Comparativa de herramientas (mayo 2026)</h2>
+  <p class="lead">Evaluadas las 6 tools relevantes contra las 3 restricciones críticas: <em>pixel-exact motion</em>, <em>30–60s por clip</em>, <em>1080p nativo</em>.</p>
+
+  <div class="card">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Tool</th>
+            <th>Tipo</th>
+            <th>Max length / clip</th>
+            <th>Pixel-exact motion</th>
+            <th>1080p</th>
+            <th>Veredicto</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>ComfyUI VACE Wan 2.2</strong></td>
+            <td><span class="badge local">Local</span></td>
+            <td>Ilimitado (segmentado)</td>
+            <td><span class="check">✓</span> Depth + Canny + OpenPose</td>
+            <td><span class="check">✓</span></td>
+            <td><span class="badge p1">Primary</span></td>
+          </tr>
+          <tr>
+            <td><strong>Krea Video Restyle</strong></td>
+            <td><span class="badge cloud">Cloud</span></td>
+            <td>12s extendible</td>
+            <td><span class="partial">~</span> Parcial (mismo backend WAN, menos control fino)</td>
+            <td><span class="check">✓</span></td>
+            <td><span class="badge p2">Fallback rápido</span></td>
+          </tr>
+          <tr>
+            <td><strong>Runway Aleph</strong></td>
+            <td><span class="badge cloud">Cloud</span></td>
+            <td>5s/clip</td>
+            <td><span class="check">✓</span> Reference image + temporal</td>
+            <td><span class="check">✓</span> 720&times;1280, 960&times;960</td>
+            <td><span class="badge p3">Plan B (stitch)</span></td>
+          </tr>
+          <tr>
+            <td>Kling 2.5 / Sora 2</td>
+            <td><span class="badge cloud">Cloud</span></td>
+            <td>60–120s</td>
+            <td><span class="cross">✗</span> Regenerativo, no preserva motion 1:1</td>
+            <td><span class="check">✓</span></td>
+            <td><span class="badge kill">Descartado</span></td>
+          </tr>
+          <tr>
+            <td>Luma Modify Video</td>
+            <td><span class="badge cloud">Cloud</span></td>
+            <td>~10s</td>
+            <td><span class="partial">~</span> Toolkit minimalista, sin control estructural fino</td>
+            <td><span class="check">✓</span></td>
+            <td><span class="badge kill">Descartado</span></td>
+          </tr>
+          <tr>
+            <td>DomoAI / Magic Hour / Mootion</td>
+            <td><span class="badge cloud">Cloud</span></td>
+            <td>~10s</td>
+            <td><span class="cross">✗</span> Pensado para creators, baja controlabilidad</td>
+            <td><span class="partial">~</span></td>
+            <td><span class="badge kill">Descartado</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Por qué se descartan los cloud "all-in-one"</h3>
+    <ul class="avoid-list">
+      <li>Kling/Sora regeneran motion. Para shots VFX-grade donde la cámara y poses ya están "actuadas", esto rompe la coherencia con el resto del cut.</li>
+      <li>Luma Modify Video carece de hooks de Depth/Canny &mdash; el style transfer es libre y deriva.</li>
+      <li>DomoAI/Magic Hour están optimizados para anime/cartoon, no para painterly fotorrealista 3D.</li>
+      <li>Runway Aleph tiene la mejor calidad de stitch + reference image, pero el techo de 5s/clip lo vuelve operativamente frágil para 30–60s (6–12 segmentos por shot).</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Cuándo usar cada uno</h3>
+    <ul class="checklist">
+      <li><strong>VACE Wan 2.2 local</strong>: workflow de producción regular, máxima fidelidad y control, batch processing.</li>
+      <li><strong>Krea Video Restyle</strong>: prototipos rápidos sin GPU local, validación de look antes de comprometer batch local.</li>
+      <li><strong>Runway Aleph</strong>: shots cortos individuales (≤5s) donde la calidad SOTA del stitch importa más que la longitud.</li>
+    </ul>
+  </div>
+
+</div>
+
+<!-- ===================== WORKFLOW ===================== -->
+<div class="section" id="workflow">
+
+  <h2>Workflow paso a paso</h2>
+  <p class="lead">3 fases. Cada una con su tool óptima. Validar con un shot piloto antes de batch.</p>
+
+  <div class="card">
+    <h3><span class="badge p1">Fase 1</span> Keyframes painterly &mdash; Krea (cloud)</h3>
+    <p>Generar 2–3 frames "north-star" del look painterly. Estos keyframes serán la referencia de estilo en Fase 2.</p>
+
+    <ol class="checklist" style="margin-top:10px;">
+      <li>Extraer 2–3 frames representativos del video original (inicio, medio, final del clip).</li>
+      <li>Subir a Krea y ejecutar style transfer image-to-image con <strong>Flux Kontext</strong> o <strong>Nano Banana</strong>.</li>
+      <li>Iterar prompts hasta aprobar el primer keyframe; aplicar el mismo prompt + style strength a los otros.</li>
+      <li>Output: 2–3 imágenes 1024–2048px en el look painterly aprobado.</li>
+    </ol>
+
+    <p class="note">Prompt base sugerido:</p>
+    <pre><span class="c-com"># Style transfer prompt para Flux Kontext</span>
+<span class="c-key">prompt</span>: <span class="c-str">"3D character, hand-painted brush textures, painterly oil-paint shader,
+visible brushstrokes, soft impressionist highlights, preserve composition,
+camera angle and pose 1:1, no anime, no toon shading, photoreal-painterly hybrid"</span>
+<span class="c-key">negative</span>: <span class="c-str">"flat colors, anime, cel-shaded, cartoon, blurry, photorealistic skin"</span>
+<span class="c-key">style_strength</span>: 0.65–0.80
+<span class="c-key">control</span>: input image as composition reference</pre>
+
+    <p class="note">Si el proyecto ya tiene MCP de Krea configurado (caso de TUNINGIN), llamar <code>mcp__tuningin-tools__krea_generate_image</code> directamente, después <code>mcp__tuningin-tools__krea_check_job</code> para polling.</p>
+  </div>
+
+  <div class="card">
+    <h3><span class="badge p2">Fase 2</span> Restyle del video &mdash; ComfyUI VACE Wan 2.2 (local)</h3>
+    <p>Procesar el video original en segmentos de 10–15s aplicando el style ref de Fase 1, con depth+canny bloqueando la geometría del motion.</p>
+
+    <ol class="checklist" style="margin-top:10px;">
+      <li>Setup ComfyUI con custom nodes: <code>ComfyUI-VACE</code>, <code>ComfyUI-Wan2.2</code>, <code>ComfyUI-DepthAnything</code>, <code>ComfyUI-IPAdapter</code>.</li>
+      <li>Modelo: <strong>Wan 2.2 14B</strong> si tenés ≥24GB VRAM, sino <strong>Wan 2.2 5B</strong> o quantizado <strong>Q5_K_S</strong> (16GB).</li>
+      <li>Cargar workflow VACE video-to-video. Conectar:
+        <ul style="list-style:none; margin-left:18px; margin-top:4px;">
+          <li>&middot; <strong>Source video</strong> &rarr; DepthAnythingV2 + Canny preprocessors</li>
+          <li>&middot; <strong>Style reference</strong> &rarr; IP-Adapter + (opcional) Flux Kontext en first-frame</li>
+          <li>&middot; Strength: depth 0.85, canny 0.70, style 0.75</li>
+        </ul>
+      </li>
+      <li>Procesar segmento 1 (0–12s). Guardar último frame como <em>anchor</em>.</li>
+      <li>Procesar segmento 2 (12–24s) usando el anchor como first-frame conditioning. Repetir hasta cubrir el clip.</li>
+      <li>Render 1024&times;576 o 1280&times;720, escalable a 1080p en Fase 3 (o 1080p directo si la GPU lo aguanta).</li>
+    </ol>
+
+    <p class="note">Resumen del grafo ComfyUI:</p>
+    <pre><span class="c-com"># Nodos clave del workflow VACE Wan 2.2 (orden lógico)</span>
+LoadVideo
+  └─→ DepthAnythingV2Preprocessor  ──┐
+  └─→ CannyEdgePreprocessor        ──┤
+                                     ├─→ VACEControlNetApply
+LoadImage (style keyframe)           │      └─→ Wan2.2Sampler
+  └─→ IPAdapterApply               ──┘             └─→ VAEDecode
+                                                       └─→ SaveVideo</pre>
+  </div>
+
+  <div class="card">
+    <h3><span class="badge p3">Fase 3</span> Stitch &amp; polish &mdash; DaVinci Resolve / Premiere</h3>
+    <p>Reconstruir el clip completo de 30–60s y unificar el look final.</p>
+
+    <ol class="checklist" style="margin-top:10px;">
+      <li>Importar segmentos VACE a la timeline en orden.</li>
+      <li>En cada anchor frame entre segmentos, aplicar <strong>cross-dissolve de 2–4 frames</strong> (a 24fps = 80–160ms). Si el anchor está bien hecho, la transición es invisible.</li>
+      <li>Color grade unificado &mdash; corregir cualquier drift cromático entre segmentos (típicamente saturación de pinceladas).</li>
+      <li>(Opcional) Upscaler de Krea o Topaz Video AI si el render fue 720p y necesitás 1080p limpio.</li>
+      <li>Export H.264 o H.265 1080p.</li>
+    </ol>
+  </div>
+
+</div>
+
+<!-- ===================== STACK ===================== -->
+<div class="section" id="stack">
+
+  <h2>Stack técnico</h2>
+
+  <div class="card">
+    <h3>Hardware recomendado</h3>
+    <div class="spec-grid">
+      <div class="spec-item"><span class="key">GPU ideal</span><span class="val">RTX 4090 / 5090 (24GB VRAM)</span></div>
+      <div class="spec-item"><span class="key">GPU mínimo</span><span class="val">RTX 3090 / 4080 (16GB) con Q5_K_S</span></div>
+      <div class="spec-item"><span class="key">RAM sistema</span><span class="val">32GB+ recomendado</span></div>
+      <div class="spec-item"><span class="key">Storage</span><span class="val">~50GB modelos + workspace</span></div>
+      <div class="spec-item"><span class="key">SO</span><span class="val">Windows 10/11 o Linux</span></div>
+      <div class="spec-item"><span class="key">CUDA</span><span class="val">12.4+ con drivers recientes</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Modelos a descargar</h3>
+    <ul class="checklist">
+      <li><strong>Wan 2.2 14B</strong> (~28GB) o <strong>Wan 2.2 5B</strong> (~10GB) &mdash; motor video-to-video.</li>
+      <li><strong>VACE ControlNet</strong> &mdash; integrado vía custom node.</li>
+      <li><strong>DepthAnythingV2</strong> &mdash; preprocesador de profundidad.</li>
+      <li><strong>Flux Kontext / Nano Banana</strong> &mdash; vía Krea (no requiere descarga local).</li>
+      <li><strong>IPAdapter</strong> models para style conditioning.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>ComfyUI custom nodes</h3>
+    <pre><span class="c-com"># Instalar via ComfyUI Manager o git clone en /custom_nodes/</span>
+ComfyUI-Wan2.2          <span class="c-com"># Sampler + VAE Wan 2.2</span>
+ComfyUI-VACE            <span class="c-com"># VACE ControlNet</span>
+ComfyUI-DepthAnything   <span class="c-com"># DepthAnythingV2 preprocessor</span>
+ComfyUI-IPAdapter-Plus  <span class="c-com"># Style reference conditioning</span>
+ComfyUI-VideoHelperSuite<span class="c-com"># Load/Save video, frame ops</span>
+comfyui_controlnet_aux  <span class="c-com"># Canny, OpenPose, etc.</span></pre>
+  </div>
+
+  <div class="card">
+    <h3>Tiempos de render estimados</h3>
+    <p class="note">Sobre RTX 4090 (24GB), resolución de output indicada:</p>
+    <div class="spec-grid">
+      <div class="spec-item"><span class="key">720p, 24fps, 10s</span><span class="val">~30–50 min</span></div>
+      <div class="spec-item"><span class="key">1080p, 24fps, 10s</span><span class="val">~60–100 min</span></div>
+      <div class="spec-item"><span class="key">Clip completo 60s @ 720p</span><span class="val">~3–5 horas (5 segmentos)</span></div>
+      <div class="spec-item"><span class="key">Clip completo 60s @ 1080p</span><span class="val">~6–10 horas</span></div>
+    </div>
+    <p class="note">Para batch nocturno conviene 720p y upscale en Fase 3. Para hero shots, render directo 1080p.</p>
+  </div>
+
+</div>
+
+<!-- ===================== VERIFICACIÓN ===================== -->
+<div class="section" id="verif">
+
+  <h2>Verificación &mdash; shot piloto antes del batch</h2>
+  <p class="lead">Validar todo el pipeline con un clip de 5s antes de comprometer horas de render en el material completo.</p>
+
+  <div class="card">
+    <h3>Test 1: Fase 1 (Krea keyframe)</h3>
+    <ul class="checklist">
+      <li>Generar 1 keyframe painterly desde un frame del video original via Krea.</li>
+      <li>Aprobar el look con dirección artística.</li>
+      <li><strong>Métrica</strong>: el lookdev coincide con el target painterly (visual approval).</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Test 2: Fase 2 (VACE 5s)</h3>
+    <ul class="checklist">
+      <li>Procesar 5 segundos del video original con el keyframe de Test 1 como style ref.</li>
+      <li>Verificar overlay con original: la trayectoria de cámara y poses deben ser idénticas.</li>
+      <li><strong>Métrica</strong>: drift de motion vector &lt; 2% vs original. Sin flicker temporal entre frames consecutivos. Texturas painterly homogéneas (no "morphing").</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Test 3: Fase 3 (stitch)</h3>
+    <ul class="checklist">
+      <li>Hacer stitch de 2 segmentos cortos (5s+5s) con anchor frame entre ellos.</li>
+      <li>Visualizar 1:1 a 24fps.</li>
+      <li><strong>Métrica</strong>: la transición es imperceptible al ojo. Sin saltos de color, ni de brushstroke pattern.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Criterio de "go" para batch</h3>
+    <p>Si los 3 tests pasan en un mismo shot piloto, escalar al material completo en lotes nocturnos. Si alguno falla, iterar el parámetro responsable:</p>
+    <ul class="checklist">
+      <li>Drift de motion &gt; 2% &rarr; subir strength de depth/canny en Fase 2.</li>
+      <li>Flicker entre frames &rarr; bajar style strength o usar IP-Adapter Plus en lugar de Flux Kontext.</li>
+      <li>Transición de stitch visible &rarr; alargar overlap entre segmentos o hacer cross-dissolve más largo.</li>
+    </ul>
+  </div>
+
+</div>
+
+<!-- ===================== FUENTES ===================== -->
+<div class="section" id="fuentes">
+
+  <h2>Fuentes de la investigación</h2>
+  <p class="lead">Documentación oficial, workflows de comunidad y benchmarks consultados (mayo 2026).</p>
+
+  <div class="card">
+    <h3>Modelos open-source / ComfyUI</h3>
+    <ul class="src-list">
+      <li><span class="src-tag">GitHub</span> <a href="https://github.com/Wan-Video/Wan2.2" target="_blank" rel="noopener">Wan2.2 &mdash; modelo open-source de video</a></li>
+      <li><span class="src-tag">Workflow</span> <a href="https://www.runcomfy.com/comfyui-workflows/vace-wan2-1-video-to-video-workflow" target="_blank" rel="noopener">VACE Wan2.1 video-to-video workflow (RunComfy)</a></li>
+      <li><span class="src-tag">Workflow</span> <a href="https://www.runcomfy.com/comfyui-workflows/wan2-2-first-frame-restyle-comfyui-video-generation" target="_blank" rel="noopener">Wan 2.2 First-Frame Restyle</a></li>
+      <li><span class="src-tag">Tutorial</span> <a href="https://civitai.com/articles/15565/step-by-step-guide-series-wan-vace-controlnet" target="_blank" rel="noopener">WAN + VACE ControlNet step-by-step (Civitai)</a></li>
+      <li><span class="src-tag">Tutorial</span> <a href="https://docs.comfy.org/tutorials/video/wan/wan2_2" target="_blank" rel="noopener">Wan2.2 Official ComfyUI workflow example</a></li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Cloud tools (Krea, Runway, Luma, Kling)</h3>
+    <ul class="src-list">
+      <li><span class="src-tag">Krea</span> <a href="https://docs.krea.ai/user-guide/features/video" target="_blank" rel="noopener">Krea Video Models documentation</a></li>
+      <li><span class="src-tag">Krea</span> <a href="https://www.krea.ai/video-restyle" target="_blank" rel="noopener">Krea Video Restyle &mdash; product page</a></li>
+      <li><span class="src-tag">Runway</span> <a href="https://runwayml.com/research/introducing-runway-aleph" target="_blank" rel="noopener">Introducing Runway Aleph (research)</a></li>
+      <li><span class="src-tag">Runway</span> <a href="https://help.runwayml.com/hc/en-us/articles/44609246167059-Controlling-Aleph-edits-with-a-Reference-Image" target="_blank" rel="noopener">Controlling Aleph with reference image (anchor frames)</a></li>
+      <li><span class="src-tag">Comparativa</span> <a href="https://aloa.co/ai/comparisons/ai-video-comparison/luma-ai-vs-runway" target="_blank" rel="noopener">Luma vs Runway 2026 (Aloa)</a></li>
+      <li><span class="src-tag">Comparativa</span> <a href="https://ulazai.com/ai-video-models-guide-2025/" target="_blank" rel="noopener">Best AI Video Model 2026: Runway vs Kling vs Luma vs Pika vs Sora</a></li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Otras referencias</h3>
+    <ul class="src-list">
+      <li><span class="src-tag">Trick</span> <a href="https://www.tiktok.com/@techguyver/video/7539418037015891255" target="_blank" rel="noopener">Cómo extender el límite de 5s de Aleph (técnica de stitching)</a></li>
+      <li><span class="src-tag">Painterly</span> <a href="https://www.mootion.com/use-cases/en/artistic-style-transfer-video" target="_blank" rel="noopener">Mootion &mdash; Artistic Style Transfer for Video</a></li>
+      <li><span class="src-tag">Reseñas</span> <a href="https://magichour.ai/blog/best-ai-style-transfer" target="_blank" rel="noopener">Magic Hour &mdash; 7 Best AI Style Transfer Tools</a></li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>Próximos pasos sugeridos</h3>
+    <ul class="checklist">
+      <li>Ejecutar el shot piloto de 5s con un clip representativo del proyecto.</li>
+      <li>Documentar los parámetros finales del workflow VACE en un JSON exportado para reusar.</li>
+      <li>Si el render local es prohibitivo, considerar GPU rental (RunPod, Vast.ai) con la misma config.</li>
+      <li>Re-evaluar tools cada 2–3 meses &mdash; el espacio se mueve rápido (Veo 3.x, Wan 2.6, Aleph 2 anunciados para Q3 2026).</li>
+    </ul>
+  </div>
+
+</div>
+
+</div><!-- /container -->
+
+<script>
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById(tab.dataset.tab).classList.add('active');
+    window.scrollTo({top:0, behavior:'smooth'});
+  });
+});
+</script>
+</body>
+</html>
